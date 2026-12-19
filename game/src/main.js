@@ -1,44 +1,73 @@
-const canvas=document.querySelector('#game'),ctx=canvas.getContext('2d'),status=document.querySelector('#status');
-const TAU=Math.PI*2,clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
-let W=0,H=0,D=1, keys=new Set(),pointer=null,audio=null;
-function storedBest(){try{return Math.max(0,Number.parseInt(localStorage.getItem('bluewake-best')||'0',10)||0)}catch{return 0}}
-function storeBest(value){try{localStorage.setItem('bluewake-best',String(value))}catch{}}
-const query=new URLSearchParams(location.search), shot=query.get('shot');
-let randomSeed=Number.parseInt(query.get('seed')||'',10);if(!Number.isFinite(randomSeed))randomSeed=Math.floor(Math.random()*2147483647);randomSeed=(randomSeed>>>0)||1;
-function rand(){randomSeed=(randomSeed*1664525+1013904223)>>>0;return randomSeed/4294967296}
-const state={screen:'title',x:0,bank:0,pitch:0,heading:72,alt:3400,speed:238,score:0,time:90,damage:0,combo:0,flash:0,shake:0,elapsed:0,gates:[],particles:[],best:storedBest()};
-function resize(){D=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=Math.round(W*D);canvas.height=Math.round(H*D);ctx.setTransform(D,0,0,D,0,0)}addEventListener('resize',resize);resize();
-function fresh(){Object.assign(state,{screen:'play',x:0,bank:0,pitch:0,heading:72,alt:3400,speed:238,score:0,time:90,damage:0,combo:0,flash:0,shake:0,elapsed:0,gates:[],particles:[]});for(let i=0;i<5;i++)state.gates.push({z:700+i*470,x:(rand()-.5)*.8,phase:rand()*TAU});status.textContent='Flight started. Steer through the glowing gates.'}
-function beginAudio(){if(!audio)try{audio=new AudioContext()}catch{}}
-function tone(freq=440,duration=.12,type='sine',gain=.06){if(!audio)return;const o=audio.createOscillator(),g=audio.createGain();o.type=type;o.frequency.value=freq;g.gain.setValueAtTime(gain,audio.currentTime);g.gain.exponentialRampToValueAtTime(.001,audio.currentTime+duration);o.connect(g);g.connect(audio.destination);o.start();o.stop(audio.currentTime+duration)}
-function act(){beginAudio();if(state.screen==='paused')state.screen='play';else if(state.screen!=='play')fresh()}
-addEventListener('keydown',e=>{if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Space','KeyA','KeyD','KeyW','KeyS','Enter','Escape','KeyP'].includes(e.code)){e.preventDefault();keys.add(e.code);if(e.code==='Space'||e.code==='Enter')act();if((e.code==='Escape'||e.code==='KeyP')&&state.screen==='play')state.screen='paused';else if((e.code==='Escape'||e.code==='KeyP')&&state.screen==='paused')state.screen='play'}});
-addEventListener('keyup',e=>keys.delete(e.code));addEventListener('blur',()=>keys.clear());canvas.addEventListener('pointerdown',e=>{if(state.screen!=='play'){act();return}pointer={x:e.clientX,y:e.clientY};canvas.setPointerCapture(e.pointerId)});canvas.addEventListener('pointermove',e=>{if(e.buttons)pointer={x:e.clientX,y:e.clientY}});canvas.addEventListener('pointerup',()=>pointer=null);
-function poly(points,fill,stroke){ctx.beginPath();points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();ctx.fillStyle=fill;ctx.fill();if(stroke){ctx.strokeStyle=stroke;ctx.stroke()}}
-function line(points,color,width=1){ctx.beginPath();points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke()}
-function sky(){let g=ctx.createLinearGradient(0,0,0,H*.69);g.addColorStop(0,'#142b3a');g.addColorStop(.5,'#547e87');g.addColorStop(1,'#edb48b');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);let sunX=W*.72-state.x*W*.03,sunY=H*.235;let halo=ctx.createRadialGradient(sunX,sunY,3,sunX,sunY,H*.16);halo.addColorStop(0,'#ffe1b2aa');halo.addColorStop(1,'#ffd89c00');ctx.fillStyle=halo;ctx.fillRect(sunX-H*.17,sunY-H*.17,H*.34,H*.34);ctx.fillStyle='#ffe0ac';ctx.beginPath();ctx.arc(sunX,sunY,H*.027,0,TAU);ctx.fill();
-// distant island silhouettes
-for(let layer=0;layer<3;layer++){let y=H*(.46+layer*.055),seed=layer*133;ctx.beginPath();ctx.moveTo(0,H*.62);for(let x=-30;x<=W+50;x+=Math.max(22,W/31)){let v=Math.sin(x*.014+seed)*H*(.035+layer*.012)+Math.sin(x*.037+seed*2)*H*.018;ctx.lineTo(x,y-v)}ctx.lineTo(W,H*.66);ctx.lineTo(0,H*.66);ctx.closePath();ctx.fillStyle=['#344e55','#263f46','#19343d'][layer];ctx.fill()}}
-function terrain(){let horizon=H*.57;let g=ctx.createLinearGradient(0,horizon,0,H);g.addColorStop(0,'#317b7e');g.addColorStop(1,'#092b35');ctx.fillStyle=g;ctx.fillRect(0,horizon,W,H-horizon);ctx.save();ctx.translate(W/2+state.x*W*.14,horizon);ctx.rotate(state.bank*.035);
-// ocean glints
-for(let i=0;i<55;i++){let y=(i*67+state.elapsed*32)%Math.max(1,H*.48),x=((i*137+Math.sin(i*8)*100)%W)-W/2;ctx.globalAlpha=.05+(i%4)*.012;ctx.fillStyle='#d4e6c5';ctx.fillRect(x,y,8+(i%7)*3,1)}ctx.globalAlpha=1;
-// island forms approaching along flight path
-for(let i=0;i<7;i++){let z=((i*163+state.elapsed*state.speed*.78)%1150)/1150,sc=.18+z*1.6,ox=Math.sin(i*18.4+state.elapsed*.055)*W*.38,oy=H*.08+z*H*.44;ctx.save();ctx.translate(ox,oy);ctx.scale(sc,sc*.62);let r=95+(i%3)*30;ctx.beginPath();for(let a=0;a<=TAU+.1;a+=.14){let n=1+Math.sin(a*3+i)*.17+Math.sin(a*7+i*.8)*.07,x=Math.cos(a)*r*n,y=Math.sin(a)*r*n*.56;if(!a)ctx.moveTo(x,y);else ctx.lineTo(x,y)}ctx.closePath();ctx.fillStyle=i%2?'#416d63':'#527966';ctx.fill();ctx.strokeStyle='#a3a877';ctx.lineWidth=4;ctx.stroke();ctx.beginPath();ctx.ellipse(-10,-8,r*.38,r*.2,-.3,0,TAU);ctx.fillStyle='#70886a';ctx.fill();ctx.restore()}
-// faint runway far ahead
-let ry=H*.21+Math.sin(state.elapsed*.5)*2;poly([[-W*.022,ry],[W*.022,ry],[W*.13,H*.48],[-W*.13,H*.48]],'#aab6a066');line([[-W*.004,ry+5],[-W*.052,H*.48]],'#ffedb866',2);line([[W*.004,ry+5],[W*.052,H*.48]],'#ffedb866',2);ctx.restore()}
-function gateDraw(g){let z=g.z,depth=clamp(500/z,0,2.4),scale=depth*(H*.16),cx=W/2+(g.x-state.x)*W*.64*depth,cy=H*.5+(state.pitch*.035*H)+(H*.03*depth);if(depth>2.3)return;ctx.save();ctx.translate(cx,cy);ctx.rotate((g.x-state.x)*.15-state.bank*.018);ctx.shadowBlur=24*depth;ctx.shadowColor='#ffb86b';ctx.strokeStyle='#ffe0a0';ctx.lineWidth=Math.max(1.4,5*depth);ctx.beginPath();ctx.ellipse(0,0,scale*.67,scale,0,0,TAU);ctx.stroke();ctx.shadowBlur=0;ctx.strokeStyle='#ff956b99';ctx.lineWidth=Math.max(1,1.5*depth);ctx.beginPath();ctx.ellipse(0,0,scale*.55,scale*.86,0,0,TAU);ctx.stroke();ctx.restore()}
-function plane(){ctx.save();ctx.translate(W*.5+state.bank*W*.001,H*.78+state.pitch*H*.012);ctx.rotate(state.bank*.012);ctx.shadowColor='#06131a';ctx.shadowBlur=22;ctx.shadowOffsetY=10;poly([[-W*.12,8],[-W*.025,-4],[-W*.012,-28],[0,-36],[W*.012,-28],[W*.025,-4],[W*.12,8],[W*.11,15],[W*.018,6],[W*.012,18],[-W*.012,18],[-W*.018,6],[-W*.11,15]],'#d9e2d8','#fff1ce');ctx.shadowBlur=0;ctx.shadowOffsetY=0;poly([[-W*.045,6],[0,-21],[W*.045,6],[W*.025,8],[0,-2],[-W*.025,8]],'#567b7e');line([[-W*.11,12],[-W*.025,4],[0,7],[W*.025,4],[W*.11,12]],'#c78468',2);ctx.restore()}
-function text(s,x,y,size,color,align='left',weight=500){ctx.font=`${weight} ${size}px ui-sans-serif,system-ui`;ctx.fillStyle=color;ctx.textAlign=align;ctx.fillText(s,x,y)}
-function panel(x,y,w,h){ctx.fillStyle='#0b2029bb';ctx.strokeStyle='#dce8d822';ctx.lineWidth=1;ctx.beginPath();ctx.roundRect(x,y,w,h,12);ctx.fill();ctx.stroke()}
-function hud(){let s=Math.min(W/1100,H/700),pad=30*s;panel(pad,pad,220*s,80*s);text('ALTITUDE',pad+17*s,pad+24*s,10*s,'#9fbab7','left',700);text(`${Math.round(state.alt).toLocaleString()} ft`,pad+17*s,pad+57*s,26*s,'#edf5e8','left',600);panel(W-pad-220*s,pad,220*s,80*s);text('AIRSPEED',W-pad-203*s,pad+24*s,10*s,'#9fbab7','left',700);text(`${Math.round(state.speed)} kt`,W-pad-203*s,pad+57*s,26*s,'#edf5e8','left',600);panel(W/2-82*s,pad,164*s,57*s);text('HDG',W/2,pad+19*s,9*s,'#9fbab7','center',700);text(`${String(Math.round(state.heading)).padStart(3,'0')}°`,W/2,pad+43*s,22*s,'#edf5e8','center',650);
-text('BLUEWAKE   /   LAST LIGHT RUN',pad,H-26*s,11*s,'#c2d2c4','left',700);text(`GATES  ${String(state.score).padStart(2,'0')}   •   STREAK ${String(state.combo).padStart(2,'0')}`,W/2,H-26*s,11*s,'#ffd49a','center',700);text(`TIME  ${Math.ceil(state.time)}s`,W-pad,H-26*s,11*s,'#c2d2c4','right',700);
-// attitude ladder
-ctx.save();ctx.translate(W/2,H*.59);ctx.rotate(-state.bank*.018);ctx.strokeStyle='#ecf1da99';ctx.lineWidth=1;for(let i=-2;i<=2;i++){if(!i)continue;let y=i*17*s+state.pitch*.08;line([[-25*s,y],[25*s,y]],'#e6efdd88',1)}line([[-37*s,0],[-12*s,0]],'#ffc980',2);line([[12*s,0],[37*s,0]],'#ffc980',2);ctx.restore();
-for(let i=0;i<3;i++){ctx.fillStyle=i<3-state.damage?'#ffca86':'#496069';ctx.beginPath();ctx.arc(W-pad+(i-2)*13*s,pad+111*s,4*s,0,TAU);ctx.fill()}text('AIRFRAME',W-pad-48*s,pad+115*s,8*s,'#a9c0b9','right',650)}
-function overlay(title,sub,lines,button){ctx.fillStyle='#07151ab0';ctx.fillRect(0,0,W,H);let s=Math.min(W/1000,H/680),cx=W/2,top=H*.27;text('FIELD NOTE   07   /   PACIFIC ISLES',cx,top,10*s,'#f1bf8b','center',750);text(title,cx,top+72*s,Math.min(62*s,W*.085),'#f4f1df','center',750);text(sub,cx,top+108*s,14*s,'#bfd3c9','center',450);lines.forEach((l,i)=>text(l,cx,top+165*s+i*24*s,12*s,'#d2ded4','center',500));panel(cx-145*s,top+245*s,290*s,50*s);text(button,cx,top+276*s,12*s,'#ffe0a9','center',750);text(`BEST FLIGHT   ${state.best} GATES`,cx,top+324*s,10*s,'#8ca8a3','center',650)}
-function draw(){ctx.setTransform(D,0,0,D,0,0);ctx.clearRect(0,0,W,H);ctx.save();if(state.shake){ctx.translate((Math.random()-.5)*state.shake,(Math.random()-.5)*state.shake)}sky();terrain();state.gates.slice().sort((a,b)=>b.z-a.z).forEach(gateDraw);plane();ctx.restore();if(state.screen!=='title')hud();if(state.flash){ctx.fillStyle=`rgba(255,180,124,${state.flash*.45})`;ctx.fillRect(0,0,W,H)}if(state.screen==='title')overlay('BLUEWAKE','THE LAST LIGHT RUN',['A lone trainer. A chain of volcanic islands. One final window of light.','Thread the amber gates. Keep your wings clear of the ridgelines.','A / D or ← / → steer   ·   W / S trim altitude   ·   P pause','Mouse: move to steer   ·   click to launch'], 'CLICK OR PRESS ENTER TO FLY');else if(state.screen==='over')overlay('FLIGHT ENDED',state.time<=0?'The sun slipped beneath the horizon.':'The island took your wings.',[`You threaded ${state.score} gates with a best streak of ${state.combo}.`,'A fresh route is waiting beyond the clouds.'],'CLICK OR PRESS ENTER TO RE-FLY');else if(state.screen==='paused')overlay('HOLD POSITION','Autopilot is keeping your line.',['Take a breath. The gate sequence is still out there.'],'PRESS P TO RESUME')}
-function update(dt){state.elapsed+=dt;state.flash=Math.max(0,state.flash-dt);state.shake=Math.max(0,state.shake-dt*25);if(state.screen!=='play')return;let steer=(keys.has('ArrowRight')||keys.has('KeyD')?1:0)-(keys.has('ArrowLeft')||keys.has('KeyA')?1:0);if(pointer)steer=clamp((pointer.x-W/2)/(W*.25),-1,1);let trim=(keys.has('ArrowUp')||keys.has('KeyW')?1:0)-(keys.has('ArrowDown')||keys.has('KeyS')?1:0);state.bank+=(steer*34-state.bank)*Math.min(1,dt*4.5);state.pitch+=(trim*1.5-state.pitch)*Math.min(1,dt*2.5);state.x=clamp(state.x+steer*dt*.64,-1.1,1.1);state.heading=(state.heading+steer*dt*25+360)%360;state.alt=clamp(state.alt+trim*dt*250-steer*steer*dt*34,400,9200);state.speed=clamp(state.speed+(trim>0?14:0)*dt,210,295);state.time-=dt;
-for(const g of state.gates){g.z-=state.speed*dt;g.x+=Math.sin(state.elapsed*.75+g.phase)*dt*.025;if(g.z<=0&&!g.done){g.done=true;let offset=Math.abs(g.x-state.x);if(offset<.16){state.score++;state.combo++;tone(520+Math.min(state.combo,8)*48,.24,'sine',.09);status.textContent=`Gate cleared. ${state.score} gates, streak ${state.combo}.`}else{state.damage++;state.combo=0;state.flash=.55;state.shake=11;tone(110,.42,'sawtooth',.08);status.textContent='Gate missed. Airframe damaged.'}}}
-state.gates=state.gates.filter(g=>g.z>-170);while(state.gates.length<5){let last=Math.max(...state.gates.map(g=>g.z),0);state.gates.push({z:last+430+rand()*180,x:(rand()-.5)*1.15,phase:rand()*TAU})}if(state.alt<1200){state.damage+=dt*.16;state.flash=.08}if(state.damage>=3||state.time<=0){state.screen='over';state.best=Math.max(state.best,state.score);storeBest(state.best);tone(82,.7,'triangle',.08);status.textContent=`Flight ended. ${state.score} gates cleared.`}}
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&state.screen==='play')state.screen='paused'});
-let last=performance.now();function frame(now){let dt=Math.min(.04,(now-last)/1000);last=now;update(dt);draw();requestAnimationFrame(frame)}if(shot==='play'){fresh();state.score=7;state.combo=3;state.elapsed=21;state.time=69;state.x=.08;state.heading=104;state.alt=2850;state.gates.forEach((g,i)=>{g.z=210+i*420;g.x=(i%2?-.24:.3)})}else if(shot==='end'){fresh();state.screen='over';state.score=12;state.combo=4;state.best=18;state.time=0}requestAnimationFrame(frame);
+import { createFlight, readBest, saveBest } from './flight-model.js';
+import { ACTION_CONFIRM, ACTION_PAUSE, createInput } from './input.js';
+import { createFlightAudio } from './audio.js';
+import { createRenderer } from './render.js';
+import { SHOT_NAMES, stageShot } from './shots.js';
+
+const canvas = document.querySelector('#game');
+const status = document.querySelector('#status');
+const query = new URLSearchParams(location.search);
+const requestedSeed = Number.parseInt(query.get('seed') || '', 10);
+const seed = Number.isFinite(requestedSeed) ? requestedSeed : Math.floor(Math.random() * 2147483647);
+const shot = query.get('shot');
+const staged = SHOT_NAMES.has(shot);
+const flight = createFlight(seed, staged ? 0 : readBest());
+const input = createInput(canvas);
+const audio = createFlightAudio();
+const renderer = createRenderer(canvas);
+let lastScreen;
+
+function announceScreen() {
+  const { state } = flight;
+  if (state.screen === lastScreen) return;
+  lastScreen = state.screen;
+  canvas.dataset.screen = state.screen;
+  const descriptions = {
+    title: 'Bluewake. Press Enter or click to fly.',
+    play: 'Flight active. Steer through glowing gates. P or Escape pauses.',
+    paused: 'Flight paused. Press P, Escape or Enter to resume.',
+    over: `Flight ended. ${state.score} gates, ${state.points} points, best streak ${state.maxCombo}. Press Enter to fly again.`,
+  };
+  status.textContent = descriptions[state.screen];
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (!staged && document.hidden && flight.state.screen === 'play') flight.pause();
+});
+window.addEventListener('blur', () => {
+  if (!staged && flight.state.screen === 'play') flight.pause();
+});
+
+if (staged) stageShot(shot, flight);
+let last = performance.now(), accumulator = 0;
+function frame(now) {
+  const delta = Math.min(0.1, Math.max(0, (now - last) / 1000));
+  last = now;
+  const actions = input.takeActions();
+  if (!staged) {
+    if (actions & ACTION_CONFIRM) {
+      audio.unlock();
+      if (flight.state.screen === 'paused') flight.pause();
+      else if (flight.state.screen !== 'play') flight.reset();
+    }
+    if (actions & ACTION_PAUSE) flight.pause();
+    if (flight.state.screen === 'play') {
+      accumulator += delta;
+      const controls = input.axes(renderer.view.width, renderer.view.height);
+      while (accumulator >= 1 / 120) {
+        for (const event of flight.step(1 / 120, controls)) {
+          audio.play(event);
+          if (event.type === 'ended') saveBest(flight.state.best);
+          else if (event.type === 'gate') status.textContent = `Gate ${event.score} cleared. Streak ${event.combo}.`;
+          else if (event.type === 'miss') status.textContent = 'Gate missed. Airframe damaged.';
+        }
+        accumulator -= 1 / 120;
+      }
+    } else accumulator = 0;
+  }
+  renderer.draw(flight.state);
+  announceScreen();
+  if (staged) document.documentElement.dataset.shotReady = shot;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
